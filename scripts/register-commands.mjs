@@ -4,7 +4,7 @@ const commands=[
 {name:"ping",description:"Check Forge response time."},
 {name:"about",description:"About Forge."},
 {name:"help",description:"Show Forge commands."},
-{name:"setup",description:"Configure Forge for this server.",default_member_permissions:"32",options:[
+{name:"setup",description:"Configure Forge for this server.",default_member_permissions:"8",options:[
 {type:7,name:"updates_channel",description:"Official Forge developer updates channel",required:true,channel_types:[0]},
 {type:7,name:"moderation_log",description:"Optional moderation log channel",required:false,channel_types:[0]}]},
 {name:"premium",description:"View premium access."},
