@@ -28,12 +28,12 @@ async function run(i,env){
  if(name==="status")return reply("**Forge status: Operational**\nSetup: complete\nUpdates channel: "+(g.updates_channel_id?"configured":"not configured"));
  if(name==="premium"){const free=await env.DB.prepare("SELECT value FROM global_settings WHERE key='premium_free_mode'").first();const p=await env.DB.prepare("SELECT expires_at FROM premium_entitlements WHERE guild_id=?").bind(gid).first();const active=free?.value==="true"||!!p&&(p.expires_at===null||p.expires_at>Date.now());return reply(active?"Premium features are available to this server.":"This server is currently on Forge Free.");}
  if(name==="warn"||name==="timeout"||name==="kick"||name==="ban"){
-  if(!hasPerm(i,"4")&&!isAdmin(i))return reply("You need the Moderate Members or Administrator permission.");
+  const needed=name==="kick"?"2":name==="ban"?"4":"4";if(!hasPerm(i,needed)&&!isAdmin(i))return reply("You need the appropriate moderation permission.");
   const user=opt(i,"user"),reason=String(opt(i,"reason")||"No reason provided").slice(0,500);if(!user)return reply("Select a member.");
   if(user===actor)return reply("You cannot moderate yourself.");
   if(name==="warn"){await env.DB.prepare("INSERT INTO moderation_cases(guild_id,user_id,moderator_id,type,reason) VALUES(?,?,?,'warn',?)").bind(gid,user,actor,reason).run();await audit(env.DB,gid,actor,"moderation.warn",{user,reason});}
   else if(name==="timeout"){const mins=Math.max(1,Math.min(40320,Number(opt(i,"minutes")||10)));await discord(env,"/guilds/"+gid+"/members/"+user,"PATCH",{communication_disabled_until:new Date(Date.now()+mins*60000).toISOString()});await env.DB.prepare("INSERT INTO moderation_cases(guild_id,user_id,moderator_id,type,reason) VALUES(?,?,?,'timeout',?)").bind(gid,user,actor,reason).run();await audit(env.DB,gid,actor,"moderation.timeout",{user,mins,reason});}
-  else {await discord(env,"/guilds/"+gid+"/members/"+user,"DELETE");await env.DB.prepare("INSERT INTO moderation_cases(guild_id,user_id,moderator_id,type,reason) VALUES(?,?,?, ?,?)").bind(gid,user,actor,name,reason).run();await audit(env.DB,gid,actor,"moderation."+name,{user,reason});}
+  else {if(name==="ban")await discord(env,"/guilds/"+gid+"/bans/"+user,"PUT",{delete_message_seconds:0,reason});else await discord(env,"/guilds/"+gid+"/members/"+user,"DELETE");await env.DB.prepare("INSERT INTO moderation_cases(guild_id,user_id,moderator_id,type,reason) VALUES(?,?,?, ?,?)").bind(gid,user,actor,name,reason).run();await audit(env.DB,gid,actor,"moderation."+name,{user,reason});}
   if(g.moderation_log_channel_id)await send(env,g.moderation_log_channel_id,"**"+name.toUpperCase()+"** <@"+user+">\nModerator: <@"+actor+">\nReason: "+reason);
   return reply("Action completed: **"+name+"** for <@"+user+">. Reason: "+reason);
  }
