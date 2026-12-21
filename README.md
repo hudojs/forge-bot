@@ -47,6 +47,6 @@ Never paste or commit the bot token.
 
 ## Important capability limits
 
-This Worker is based on Discord HTTP interactions. It does not currently run a Discord Gateway session, so message-event automod, welcome/leave events, reaction-role event listeners and live presence features are not implemented. Reminder records are stored, but scheduled delivery needs a Cron Trigger before reminders are live. Voice-channel music playback requires a separate voice/audio service; it is not provided by a standard Cloudflare HTTP Worker.
+This Worker is based on Discord HTTP interactions. It does not currently run a Discord Gateway session, so message-event automod, welcome/leave events, reaction-role event listeners and live presence features are not implemented. Reminder delivery runs from a one-minute Cron Trigger. Voice-channel music playback requires a separate voice/audio service; it is not provided by a standard Cloudflare HTTP Worker.
 
-The command set above is a working first implementation batch, not a claim that every item in the long-term 100–500 feature roadmap is complete.
+The command set above is the currently implemented feature batch, not a claim that every item in the long-term 100–500 feature roadmap is complete.
