@@ -38,12 +38,12 @@ export default {async fetch(request,env){
  if(url.pathname.startsWith("/api/")){
   if(request.method==="GET"&&url.pathname==="/api/suggestions"){
    const rows=await env.DB.prepare("SELECT s.id,s.guild_id,s.user_id,s.body,s.status,s.created_at,g.updates_channel_id FROM suggestions s LEFT JOIN guilds g ON g.guild_id=s.guild_id ORDER BY s.created_at DESC LIMIT 250").all();
-   const suggestions=(rows.results||[]).map(s=>({...s,guild_name:"Server "+s.guild_id,username:"Discord user"}));
+   const suggestions=(rows.results||[]).map(s=>({...s,guild_name:"Server "+s.guild_id,username:"User ID "+s.user_id}));
    return json({suggestions});
   }
-  const statusMatch=url.pathname.match(/^\\/api\\/suggestions\\/(\\d+)\\/status$/);
-  if(request.method==="POST"&&statusMatch){
-   const id=Number(statusMatch[1]),b=await request.json(),allowed=["approved","planned","implemented","denied"];
+  const statusId=url.pathname.startsWith("/api/suggestions/")&&url.pathname.endsWith("/status")?url.pathname.slice("/api/suggestions/".length,-"/status".length):"";
+  if(request.method==="POST"&&/^\d+$/.test(statusId)){
+   const id=Number(statusId),b=await request.json(),allowed=["approved","planned","implemented","denied"];
    if(!allowed.includes(b.status))return json({error:"Choose Approved, Planned, Implemented, or Denied."},400);
    const s=await env.DB.prepare("SELECT s.*,g.updates_channel_id FROM suggestions s JOIN guilds g ON g.guild_id=s.guild_id WHERE s.id=?").bind(id).first();
    if(!s)return json({error:"Suggestion not found."},404);
