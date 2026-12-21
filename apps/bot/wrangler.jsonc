@@ -1,0 +1,1 @@
+{"name":"forge-bot","main":"src/index.js","compatibility_date":"2026-12-20","compatibility_flags":["nodejs_compat"],"d1_databases":[{"binding":"DB","database_name":"forge","database_id":"REPLACE_WITH_D1_DATABASE_ID"}],"queues":{"consumers":[{"queue":"forge-announcements","max_batch_size":10,"max_retries":5}]}}
