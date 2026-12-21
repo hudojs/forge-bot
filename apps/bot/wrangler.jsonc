@@ -1,1 +1,28 @@
-{"name":"forge-bot","main":"src/index.js","compatibility_date":"2026-12-20","compatibility_flags":["nodejs_compat"],"d1_databases":[{"binding":"DB","database_name":"forge","database_id":"84156c60-c2d8-423a-8e08-f479d605bb27"}],"queues":{"consumers":[{"queue":"forge-announcements","max_batch_size":10,"max_retries":5}]},"triggers":{"crons":["* * * * *"]}}
+{
+  "name": "forge-bot",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "forge",
+      "database_id": "84156c60-c2d8-423a-8e08-f479d605bb27"
+    }
+  ],
+  "queues": {
+    "consumers": [
+      {
+        "queue": "forge-announcements",
+        "max_batch_size": 10,
+        "max_retries": 5
+      }
+    ]
+  },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "vars": {
+    "DISCORD_PUBLIC_KEY": "f51be0ee9aecdf8e7130c890f23998dc8bf251f44aa3790fecf2c65b81de96c0"
+  }
+}
