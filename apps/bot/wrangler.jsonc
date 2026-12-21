@@ -23,6 +23,7 @@
     "crons": ["* * * * *"]
   },
   "vars": {
-    "DISCORD_PUBLIC_KEY": "f51be0ee9aecdf8e7130c890f23998dc8bf251f44aa3790fecf2c65b81de96c0"
+    "DISCORD_PUBLIC_KEY": "f51be0ee9aecdf8e7130c890f23998dc8bf251f44aa3790fecf2c65b81de96c0",
+    "DISCORD_APPLICATION_ID": "1353552986936311858"
   }
 }
