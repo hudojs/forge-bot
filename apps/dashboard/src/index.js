@@ -1,0 +1,76 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function verifyAccess(request,env){
+  const jwt=request.headers.get("Cf-Access-Jwt-Assertion");
+  if(!jwt||!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD||!env.OWNER_EMAIL)return false;
+  try{
+    const [h,p,s]=jwt.split(".");
+    const decode=x=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))));
+    const header=decode(h),claims=decode(p);
+    if(claims.aud!==env.ACCESS_AUD && !(Array.isArray(claims.aud)&&claims.aud.includes(env.ACCESS_AUD)))return false;
+    if(claims.iss!==`https://${env.ACCESS_TEAM_DOMAIN}`)return false;
+    if(claims.exp*1000<Date.now()||claims.nbf*1000>Date.now())return false;
+    if(String(claims.email||"").toLowerCase()!==env.OWNER_EMAIL.toLowerCase())return false;
+    const certs=await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`).then(r=>r.json());
+    const jwk=certs.keys.find(k=>k.kid===header.kid);if(!jwk)return false;
+    const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+    const sig=Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+    return crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(h+"."+p));
+  }catch{return false}
+}
+const shell=(body)=>new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forge · Founder Control</title><style>
+:root{color-scheme:dark;font-family:Inter,system-ui;background:#101010;color:#f5f5f5}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1150px;margin:auto;padding:36px 22px}.head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303030;padding-bottom:20px}.logo{font-size:26px;font-weight:900;letter-spacing:3px}.logo b{color:#ef4444}.muted{color:#999}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:15px;margin:22px 0}.card{background:#191919;border:1px solid #303030;border-radius:14px;padding:20px}.card h2{font-size:15px;margin:0 0 12px}.big{font-size:28px;font-weight:800}.btn{border:0;border-radius:8px;padding:11px 15px;background:#e33d43;color:white;font-weight:700;cursor:pointer}.btn.alt{background:#333}.btn:disabled{opacity:.5}input,textarea,select{width:100%;padding:11px;background:#101010;color:white;border:1px solid #444;border-radius:8px;margin:7px 0 13px}label{font-size:13px;color:#bbb}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.notice{padding:13px;border:1px solid #674044;background:#25191a;border-radius:9px;margin:18px 0}.status{font-size:12px;border-radius:20px;background:#292929;padding:5px 9px}.section{margin-top:28px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #333;font-size:13px}pre{white-space:pre-wrap;color:#aaa}@media(max-width:600px){.wrap{padding:22px 14px}.head{align-items:flex-start;gap:12px;flex-direction:column}}
+</style></head><body><main class="wrap"><header class="head"><div class="logo">FORGE<b>.</b></div><div class="muted">FOUNDER / CONTROLLER CONSOLE · CLOUDFLARE ACCESS PROTECTED</div></header>${body}</main></body></html>`,{headers:{"content-type":"text/html;charset=utf-8","cache-control":"no-store","content-security-policy":"default-src 'self';style-src 'unsafe-inline';script-src 'unsafe-inline';connect-src 'self';frame-ancestors 'none'"}});
+const ui=()=>shell(`<h1>Founder control center</h1><p class="muted">Global controls for the Forge Discord platform. This console is restricted to the founder identity approved by Cloudflare Access.</p><div class="notice"><b>Founder-only access.</b> Cloudflare Access must protect this hostname. The Worker also verifies the Access JWT and founder email.</div><div class="grid"><section class="card"><h2>Premium availability</h2><div id="premium" class="big">Loading…</div><p class="muted">When free mode is on, premium restrictions are bypassed for every server.</p><button class="btn" id="toggle">Loading</button></section><section class="card"><h2>Platform status</h2><div id="health" class="big">Loading…</div><p class="muted">Live database and control-plane status.</p><button class="btn alt" onclick="refresh()">Refresh</button></section><section class="card"><h2>Servers</h2><div id="servers" class="big">—</div><p class="muted">Servers that have completed /setup.</p></section><section class="card"><h2>Premium grants</h2><p class="muted">Grant premium to a server, or choose lifetime access.</p><label>Discord server ID</label><input id="guild" placeholder="Guild ID"><label>Duration</label><select id="duration"><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="lifetime">Lifetime</option></select><label>Reason (optional)</label><input id="reason" placeholder="Founder grant"><button class="btn" onclick="grant()">Grant premium</button></section></div><section class="card section"><h2>Official developer announcement</h2><p class="muted">Publishes to the Forge Updates Channel configured by each server through /setup.</p><label>Title</label><input id="title" maxlength="240" placeholder="Forge update"><label>Announcement</label><textarea id="body" rows="5" maxlength="3500" placeholder="Write your update…"></textarea><div class="row"><button class="btn" onclick="publish()">Publish globally</button><span id="announce-result" class="muted"></span></div></section><section class="card section"><h2>Recent activity</h2><div id="audit" class="muted">Loading…</div></section><p id="msg" class="muted"></p></main><script>
+async function api(path,options={}){const r=await fetch('/api'+path,{...options,headers:{'content-type':'application/json',...(options.headers||{})}});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}
+async function refresh(){try{const d=await api('/overview');document.getElementById('premium').textContent=d.premiumFree?'FREE FOR EVERY SERVER':'RESTRICTIONS ACTIVE';document.getElementById('toggle').textContent=d.premiumFree?'Disable free mode':'Make premium free globally';document.getElementById('health').textContent=d.status;document.getElementById('servers').textContent=d.configuredServers;document.getElementById('audit').innerHTML=d.audit.map(x=>'<p>'+x.created_at+' · '+x.action+'</p>').join('')||'No activity yet'}catch(e){document.getElementById('msg').textContent=e.message}}
+document.getElementById('toggle').onclick=async()=>{try{const d=await api('/premium-free',{method:'POST',body:JSON.stringify({enabled:document.getElementById('premium').textContent!=='FREE FOR EVERY SERVER'})});document.getElementById('msg').textContent=d.message;refresh()}catch(e){document.getElementById('msg').textContent=e.message}};
+async function grant(){try{const d=await api('/premium/grant',{method:'POST',body:JSON.stringify({guildId:document.getElementById('guild').value,duration:document.getElementById('duration').value,reason:document.getElementById('reason').value})});document.getElementById('msg').textContent=d.message;refresh()}catch(e){document.getElementById('msg').textContent=e.message}}
+async function publish(){try{const d=await api('/announcements',{method:'POST',body:JSON.stringify({title:document.getElementById('title').value,body:document.getElementById('body').value})});document.getElementById('announce-result').textContent=d.message}catch(e){document.getElementById('announce-result').textContent=e.message}}
+refresh();
+</script>`);
+export default {async fetch(request,env){
+ const url=new URL(request.url);
+ if(url.pathname==="/health")return json({service:"forge-dashboard",status:"ok"});
+ if(!await verifyAccess(request,env))return new Response("Access denied. Cloudflare Access founder identity required.",{status:403});
+ if(request.method==="GET"&&url.pathname==="/")return ui();
+ if(url.pathname.startsWith("/api/")){
+  if(request.method==="GET"&&url.pathname==="/api/overview"){
+   const [free,servers,audit]=await Promise.all([
+    env.DB.prepare("SELECT value FROM global_settings WHERE key='premium_free_mode'").first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM guilds WHERE setup_complete=1 AND suspended=0").first(),
+    env.DB.prepare("SELECT action,datetime(created_at,'unixepoch') AS created_at FROM audit_events ORDER BY id DESC LIMIT 12").all()
+   ]);
+   return json({premiumFree:free?.value==="true",configuredServers:servers?.n||0,status:"Operational",audit:audit.results||[]});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/premium-free"){
+   const body=await request.json();if(typeof body.enabled!=="boolean")return json({error:"enabled must be boolean"},400);
+   await env.DB.prepare("UPDATE global_settings SET value=?,updated_at=unixepoch() WHERE key='premium_free_mode'").bind(String(body.enabled)).run();
+   await env.DB.prepare("INSERT INTO audit_events(actor_id,action,details) VALUES(?, 'global.premium_free_mode', ?)").bind(env.OWNER_EMAIL,JSON.stringify({enabled:body.enabled})).run();
+   return json({message:body.enabled?"Premium restrictions are now disabled globally.":"Premium restrictions are active again."});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/premium/grant"){
+   const b=await request.json();if(!/^\d{17,20}$/.test(b.guildId||""))return json({error:"Enter a valid Discord server ID."},400);
+   if(!["30","90","365","lifetime"].includes(String(b.duration)))return json({error:"Invalid duration."},400);
+   const expires=b.duration==="lifetime"?null:Date.now()+Number(b.duration)*86400000;
+   await env.DB.prepare("INSERT INTO guilds(guild_id) VALUES(?) ON CONFLICT(guild_id) DO NOTHING").bind(b.guildId).run();
+   await env.DB.prepare("INSERT INTO premium_entitlements(guild_id,tier,starts_at,expires_at,granted_by,reason) VALUES(?, 'premium', ?, ?, ?, ?) ON CONFLICT(guild_id) DO UPDATE SET tier='premium',starts_at=excluded.starts_at,expires_at=excluded.expires_at,granted_by=excluded.granted_by,reason=excluded.reason").bind(b.guildId,Date.now(),expires,env.OWNER_EMAIL,String(b.reason||"").slice(0,500)).run();
+   await env.DB.prepare("INSERT INTO audit_events(guild_id,actor_id,action,details) VALUES(?,?,'premium.granted',?)").bind(b.guildId,env.OWNER_EMAIL,JSON.stringify({duration:b.duration})).run();
+   return json({message:"Premium entitlement saved."});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/announcements"){
+   const b=await request.json();const title=String(b.title||"").trim().slice(0,240),body=String(b.body||"").trim().slice(0,3500);
+   if(!title||!body)return json({error:"Title and announcement body are required."},400);
+   const id=crypto.randomUUID();
+   await env.DB.prepare("INSERT INTO announcements(id,title,body,kind,status,created_by) VALUES(?,?,?,'general','queued',?)").bind(id,title,body,env.OWNER_EMAIL).run();
+   const targets=await env.DB.prepare("SELECT guild_id,updates_channel_id FROM guilds WHERE setup_complete=1 AND suspended=0 AND updates_channel_id IS NOT NULL").all();
+   for(const g of targets.results||[]){
+    await env.DB.prepare("INSERT OR IGNORE INTO announcement_deliveries(announcement_id,guild_id,status) VALUES(?,?,'queued')").bind(id,g.guild_id).run();
+    await env.ANNOUNCEMENTS.send({announcementId:id,guildId:g.guild_id,channelId:g.updates_channel_id,payload:{embeds:[{title,description:body,color:15158332,footer:{text:"Forge · Official Developer Announcement"}}]}});
+   }
+   await env.DB.prepare("INSERT INTO audit_events(actor_id,action,details) VALUES(?,'announcement.published',?)").bind(env.OWNER_EMAIL,JSON.stringify({announcementId:id,targetCount:(targets.results||[]).length})).run();
+   return json({message:`Announcement queued for ${(targets.results||[]).length} configured servers.`});
+  }
+ }
+ return new Response("Not found",{status:404});
+}};
