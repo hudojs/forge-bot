@@ -53,7 +53,7 @@ export default {async fetch(request,env){
    await env.DB.prepare("INSERT INTO suggestion_status_history(suggestion_id,old_status,new_status,changed_by,note) VALUES(?,?,?,?,?)").bind(id,old,b.status,env.OWNER_EMAIL,note||null).run();
    await env.DB.prepare("INSERT INTO audit_events(guild_id,actor_id,action,details) VALUES(?,?,'suggestion.status_changed',?)").bind(s.guild_id,env.OWNER_EMAIL,JSON.stringify({suggestionId:id,oldStatus:old,newStatus:b.status})).run();
    const label=b.status[0].toUpperCase()+b.status.slice(1);
-   await env.ANNOUNCEMENTS.send({channelId:s.updates_channel_id,payload:{embeds:[{title:"Forge suggestion #"+id+" — "+label,description:s.body.slice(0,3500),color:b.status==="denied"?15158332:5763719,fields:[{name:"Server suggestion",value:"Submitted by <@"+s.user_id+">",inline:true},{name:"Status",value:label,inline:true},...(note?[{name:"Update",value:note}]:[])],footer:{text:"Forge · Suggestion status update"}}],allowed_mentions:{parse:[]}}});
+   await env.ANNOUNCEMENTS.send({type:"suggestion_status",channelId:s.updates_channel_id,payload:{embeds:[{title:"Forge suggestion #"+id+" — "+label,description:s.body.slice(0,3500),color:b.status==="denied"?15158332:5763719,fields:[{name:"Server suggestion",value:"Submitted by <@"+s.user_id+">",inline:true},{name:"Status",value:label,inline:true},...(note?[{name:"Update",value:note}]:[])],footer:{text:"Forge · Suggestion status update"}}],allowed_mentions:{parse:[]}}});
    return json({message:"Suggestion #"+id+" marked "+label+". The server update has been queued."});
   }
   if(request.method==="GET"&&url.pathname==="/api/overview"){
