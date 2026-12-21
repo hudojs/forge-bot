@@ -6,7 +6,7 @@ async function verifyAccess(request,env){
   try{
     const [h,p,s]=jwt.split(".");
     const decode=x=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))));
-    const header=decode(h),claims=decode(p);
+    const header=decode(h),claims=decode(p);if(header.alg!=="RS256"||!Number.isFinite(claims.exp))return false;
     if(claims.aud!==env.ACCESS_AUD && !(Array.isArray(claims.aud)&&claims.aud.includes(env.ACCESS_AUD)))return false;
     if(claims.iss!==`https://${env.ACCESS_TEAM_DOMAIN}`)return false;
     if(claims.exp*1000<Date.now()||claims.nbf*1000>Date.now())return false;
