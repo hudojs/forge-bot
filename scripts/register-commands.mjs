@@ -16,7 +16,7 @@ const commands=[
 {name:"purge",description:"Delete recent messages.",default_member_permissions:"8192",options:[{type:4,name:"amount",description:"Number of messages (2-100)",required:true,min_value:2,max_value:100}]},
 {name:"lock",description:"Lock this channel.",default_member_permissions:"16"},{name:"unlock",description:"Unlock this channel.",default_member_permissions:"16"},
 {name:"slowmode",description:"Set channel slowmode.",default_member_permissions:"16",options:[{type:4,name:"seconds",description:"Seconds (0-21600)",required:true,min_value:0,max_value:21600}]},
-{name:"suggest",description:"Submit a community suggestion.",options:[str("idea","Your suggestion")]},
+{name:"suggest",description:"Submit an official Forge suggestion (server admins only).",default_member_permissions:"8",options:[str("idea","Your suggestion")]},
 {name:"poll",description:"Create a two-option poll.",options:[str("question","Poll question"),{...str("option_a","First option",false)},{...str("option_b","Second option",false)}]},
 {name:"ticket",description:"Open a private support ticket."},{name:"close",description:"Close this support ticket."},
 {name:"userinfo",description:"Show member information.",options:[{type:6,name:"user",description:"Member to inspect",required:false}]},
