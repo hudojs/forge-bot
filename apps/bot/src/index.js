@@ -18,14 +18,35 @@ async function run(i,env){
  if(!gid)return reply("Forge commands are available inside servers.");
  if(name==="ping")return reply("Pong! Forge is online.");
  if(name==="about")return reply("**FORGE** — One server. Every tool.\nCloudflare-powered server management.");
- if(name==="help")return reply("**Forge commands**\n/setup · /status · /premium\nModeration: /warn /warnings /clearwarnings /timeout /kick /ban /purge\nChannels: /lock /unlock /slowmode\nCommunity: /suggest /poll /ticket /close\nUtilities: /userinfo /serverinfo /avatar /remind");
+ if(name==="help")return reply("**Forge commands**\n/setup · /checklist · /briefing · /mytickets · /status · /premium\nModeration: /warn /warnings /clearwarnings /timeout /kick /ban /purge\nChannels: /lock /unlock /slowmode\nCommunity: /suggest /poll /ticket /close\nUtilities: /userinfo /serverinfo /avatar /remind");
  if(name==="setup"){
   if(!isAdmin(i))return reply("Administrator permission is required.");
   const updates=opt(i,"updates_channel"),logs=opt(i,"moderation_log");
   await env.DB.prepare("INSERT INTO guilds(guild_id,setup_complete,updates_channel_id,moderation_log_channel_id,updated_at) VALUES(?,1,?,?,unixepoch()) ON CONFLICT(guild_id) DO UPDATE SET setup_complete=1,updates_channel_id=excluded.updates_channel_id,moderation_log_channel_id=excluded.moderation_log_channel_id,updated_at=unixepoch()").bind(gid,updates,logs||null).run();
   await audit(env.DB,gid,actor,"guild.setup",{updates,logs});return reply("**Forge setup complete.** Server features are now enabled.");
  }
+ if(name==="checklist"){
+  if(!isAdmin(i))return reply("Administrator permission is required.");
+  const row=await env.DB.prepare("SELECT * FROM guilds WHERE guild_id=?").bind(gid).first();
+  if(row?.suspended)return reply("Forge is disabled for this server.");
+  const channel=id=>id?"<#"+id+">":"Unset";
+  return reply(["**Server checklist**",row?.setup_complete?"Setup complete":"Run /setup to get started",
+   "Updates · "+channel(row?.updates_channel_id),"Moderation log · "+channel(row?.moderation_log_channel_id)].join("\n"));
+ }
  const {g,error}=await configured(env,gid);if(error)return error;
+ if(name==="mytickets"){
+  const {results}=await env.DB.prepare("SELECT channel_id FROM tickets WHERE guild_id=? AND user_id=? AND status='open' LIMIT 10").bind(gid,actor).all();
+  return reply(results.length?"**Your open tickets**\n"+results.map(t=>"<#"+t.channel_id+">").join("\n"):"No open tickets. Use /ticket for support.");
+ }
+ if(name==="briefing"){
+  if(!isAdmin(i))return reply("Administrator permission is required.");
+  const counts=await env.DB.prepare(`SELECT
+   (SELECT COUNT(*) FROM tickets WHERE guild_id=? AND status='open') AS tickets,
+   COUNT(*) AS warnings, COUNT(DISTINCT user_id) AS members
+   FROM moderation_cases WHERE guild_id=? AND type='warn'`).bind(gid,gid).first();
+  return reply(["**Operations briefing**","Open tickets · "+counts.tickets,
+   "Warnings on file · "+counts.warnings,"Members with warnings · "+counts.members].join("\n"));
+ }
  const now=Math.floor(Date.now()/1000);const freeMode=await env.DB.prepare("SELECT value FROM global_settings WHERE key='premium_free_mode'").first();const premiumRule=await env.DB.prepare("SELECT requires_premium FROM premium_command_settings WHERE command_name=?").bind(name).first();if(premiumRule?.requires_premium&&freeMode?.value!=="true"){const entitlement=await env.DB.prepare("SELECT expires_at FROM premium_entitlements WHERE guild_id=? AND starts_at<=?").bind(gid,now).first();if(!entitlement||(entitlement.expires_at!==null&&entitlement.expires_at<=now))return reply("**Forge Premium required.** This command is currently a premium feature. Ask a server owner to activate Forge Premium.");}
  if(name==="status")return reply("**Forge status: Operational**\nSetup: complete\nUpdates channel: "+(g.updates_channel_id?"configured":"not configured"));
  if(name==="premium"){const free=await env.DB.prepare("SELECT value FROM global_settings WHERE key='premium_free_mode'").first();const p=await env.DB.prepare("SELECT expires_at FROM premium_entitlements WHERE guild_id=?").bind(gid).first();const active=free?.value==="true"||!!p&&(p.expires_at===null||p.expires_at>Math.floor(Date.now()/1000));return reply(active?"Premium features are available to this server.":"This server is currently on Forge Free.");}
@@ -58,3 +79,4 @@ async function run(i,env){
  return reply("Unknown command. Use /help.");
 }
 export default{async fetch(req,env,ctx){const u=new URL(req.url);if(u.pathname==="/health")return json({service:"forge-bot",status:"ok"});if(u.pathname!=="/interactions"||req.method!=="POST")return new Response("Not found",{status:404});if(!await verify(req,env.DISCORD_PUBLIC_KEY))return new Response("Invalid Discord signature",{status:401});let interaction;try{interaction=await req.json()}catch{return new Response("Invalid JSON",{status:400})}if(interaction.type===1)return json({type:1});if(interaction.type!==2)return json(reply("Unsupported interaction."));const appId=interaction.application_id,token=interaction.token;if(!appId||!token)return new Response("Missing interaction metadata",{status:400});ctx.waitUntil((async()=>{let data;try{const result=await run(interaction,env);data=result?.data||{content:"Forge returned an empty response."}}catch(e){console.error("interaction_failed",e);data={content:"Forge couldn't complete that action. Check its permissions and try again."}}try{const response=await fetch("https://discord.com/api/v10/webhooks/"+appId+"/"+token+"/messages/@original",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(data)});if(!response.ok)console.error("interaction_response_edit_failed",response.status,await response.text())}catch(e){console.error("interaction_response_edit_failed",e)}})());return json({type:5,data:{flags:64}})},async scheduled(controller,env){const due=await env.DB.prepare("SELECT id,guild_id,user_id,channel_id,message FROM reminders WHERE sent_at IS NULL AND due_at<=? ORDER BY due_at LIMIT 100").bind(Math.floor(Date.now()/1000)).all();for(const r of due.results||[]){try{await discord(env,"/channels/"+r.channel_id+"/messages","POST",{content:"<@"+r.user_id+"> reminder: "+r.message,allowed_mentions:{users:[r.user_id]}});await env.DB.prepare("UPDATE reminders SET sent_at=unixepoch() WHERE id=?").bind(r.id).run()}catch(e){console.error("reminder_delivery_failed",r.id,e)}}const now=Math.floor(Date.now()/1000);const guilds=await env.DB.prepare("SELECT g.guild_id,CASE WHEN p.guild_id IS NULL THEN 0 ELSE 1 END AS premium FROM guilds g LEFT JOIN premium_entitlements p ON p.guild_id=g.guild_id AND p.starts_at<=? AND (p.expires_at IS NULL OR p.expires_at>?)").bind(now,now).all();for(const g of guilds.results||[])await syncGuildNickname(env,g.guild_id,!!g.premium)},async queue(batch,env){for(const msg of batch.messages){const x=msg.body;try{if(x.type==="sync_nickname"){await syncGuildNickname(env,x.guildId,!!x.premium);msg.ack();continue}if(x.type==="leave_server"){const r=await fetch("https://discord.com/api/v10/users/@me/guilds/"+x.guildId,{method:"DELETE",headers:{authorization:"Bot "+env.DISCORD_BOT_TOKEN}});if(r.ok||r.status===404){msg.ack();continue}if(r.status===429||r.status>=500){msg.retry();continue}console.error("leave_server_failed",x.guildId,r.status,await r.text());msg.ack();continue}const r=await fetch("https://discord.com/api/v10/channels/"+x.channelId+"/messages",{method:"POST",headers:{authorization:"Bot "+env.DISCORD_BOT_TOKEN,"content-type":"application/json"},body:JSON.stringify(x.payload)});if(r.ok){if(x.type!=="suggestion_status")await env.DB.prepare("UPDATE announcement_deliveries SET status='sent',delivered_at=unixepoch() WHERE announcement_id=? AND guild_id=?").bind(x.announcementId,x.guildId).run();msg.ack()}else if(r.status===429||r.status>=500)msg.retry();else{if(x.type!=="suggestion_status")await env.DB.prepare("UPDATE announcement_deliveries SET status='failed',error_code=? WHERE announcement_id=? AND guild_id=?").bind(String(r.status),x.announcementId,x.guildId).run();msg.ack()}}catch{msg.retry()}}}};
+
